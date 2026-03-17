@@ -17,6 +17,8 @@
       --bad:#b91c1c;
       --bad-bg:#fee2e2;
       --border:#d1d5db;
+      --lock:#7f1d1d;
+      --lock-bg:#fee2e2;
     }
     *{box-sizing:border-box}
     body{
@@ -147,6 +149,28 @@
       color:#92400e;
       font-weight:700;
     }
+    .lock-screen{
+      max-width:760px;
+      margin:80px auto;
+      padding:28px 24px;
+      background:var(--lock-bg);
+      border:2px solid #ef4444;
+      border-radius:18px;
+      text-align:center;
+      box-shadow:0 10px 24px rgba(0,0,0,0.06);
+    }
+    .lock-screen h1{
+      margin-bottom:14px;
+      color:var(--lock);
+    }
+    .lock-screen p{
+      margin:10px 0;
+      font-size:1.05rem;
+    }
+    .lock-screen .sub{
+      color:#7f1d1d;
+      opacity:0.9;
+    }
     @media (max-width:700px){
       h1{font-size:1.6rem;}
       .card{padding:18px;}
@@ -155,7 +179,7 @@
   </style>
 </head>
 <body>
-  <div class="wrap">
+  <div class="wrap" id="app">
     <h1>Gyógypedagógiai alapfogalmak – 20 kérdéses teszt</h1>
     <p class="intro">Jelöld meg minden kérdésnél az egyetlen helyes választ, majd kattints az <strong>Értékelés</strong> gombra.</p>
 
@@ -169,6 +193,8 @@
   </div>
 
   <script>
+    const STORAGE_KEY = 'gyogypedagogiai_teszt_status_v1';
+
     const questions = [
       {
         question: "Melyik megfogalmazás áll legközelebb a gyógypedagógia fogalmához?",
@@ -372,8 +398,59 @@
       }
     ];
 
+    const app = document.getElementById('app');
     const form = document.getElementById('quizForm');
     const resultDiv = document.getElementById('result');
+    const submitBtn = document.getElementById('submitBtn');
+
+    let testFinalized = false;
+    let invalidationTriggered = false;
+
+    function escapeHtml(text) {
+      const div = document.createElement('div');
+      div.textContent = text;
+      return div.innerHTML;
+    }
+
+    function gradeFromPercent(percent) {
+      if (percent <= 24) return 1;
+      if (percent <= 39) return 2;
+      if (percent <= 59) return 3;
+      if (percent <= 79) return 4;
+      return 5;
+    }
+
+    function saveStatus(status) {
+      localStorage.setItem(STORAGE_KEY, status);
+    }
+
+    function getStatus() {
+      return localStorage.getItem(STORAGE_KEY);
+    }
+
+    function showLockedMessage(type) {
+      let title = '';
+      let text = '';
+
+      if (type === 'invalid') {
+        title = 'Sajnálom, a teszted érvénytelen lett! :(';
+        text = 'A tesztet elhagytad vagy másik alkalmazásra váltottál, ezért a kitöltés lezárult és nem indítható újra ezen az eszközön ebben a böngészőben.';
+      } else if (type === 'completed') {
+        title = 'A teszt lezárult.';
+        text = 'Az értékelés már megtörtént, ezért a teszt nem nyitható meg újra ezen az eszközön ebben a böngészőben.';
+      } else {
+        title = 'A teszt nem elérhető.';
+        text = 'Ez a teszt jelenleg nem indítható el.';
+      }
+
+      app.innerHTML = `
+        <div class="lock-screen">
+          <h1>${escapeHtml(title)}</h1>
+          <p>${escapeHtml(text)}</p>
+          <p class="sub">Az oldal ezen a készüléken már nem használható új kitöltésre.</p>
+        </div>
+      `;
+    }
 
     function renderQuiz() {
       questions.forEach((q, index) => {
@@ -384,6 +461,7 @@
           <div class="question">${q.question}</div>
           <div class="options"></div>
         `;
+
         const optionsBox = card.querySelector('.options');
 
         q.options.forEach((opt, optIndex) => {
@@ -400,21 +478,57 @@
       });
     }
 
-    function gradeFromPercent(percent) {
-      if (percent <= 24) return 1;
-      if (percent <= 39) return 2;
-      if (percent <= 59) return 3;
-      if (percent <= 79) return 4;
-      return 5;
+    function invalidateTest() {
+      if (testFinalized || invalidationTriggered) return;
+      invalidationTriggered = true;
+      saveStatus('invalid');
+      showLockedMessage('invalid');
     }
 
-    function escapeHtml(text) {
-      const div = document.createElement('div');
-      div.textContent = text;
-      return div.innerHTML;
+    function handleVisibilityLoss() {
+      if (document.hidden) {
+        invalidateTest();
+      }
     }
 
-    document.getElementById('submitBtn').addEventListener('click', () => {
+    function handleBlur() {
+      invalidateTest();
+    }
+
+    function handlePageHide() {
+      invalidateTest();
+    }
+
+    function addSecurityListeners() {
+      document.addEventListener('visibilitychange', handleVisibilityLoss);
+      window.addEventListener('blur', handleBlur);
+      window.addEventListener('pagehide', handlePageHide);
+    }
+
+    function removeSecurityListeners() {
+      document.removeEventListener('visibilitychange', handleVisibilityLoss);
+      window.removeEventListener('blur', handleBlur);
+      window.removeEventListener('pagehide', handlePageHide);
+    }
+
+    function finishTestPermanently() {
+      testFinalized = true;
+      saveStatus('completed');
+      removeSecurityListeners();
+
+      document.querySelectorAll('input[type="radio"]').forEach(input => {
+        input.disabled = true;
+      });
+
+      submitBtn.disabled = true;
+      submitBtn.textContent = 'A teszt lezárva';
+      submitBtn.style.opacity = '0.7';
+      submitBtn.style.cursor = 'not-allowed';
+    }
+
+    function evaluateQuiz() {
+      if (testFinalized || invalidationTriggered) return;
+
       let correctCount = 0;
       let reviewHtml = '';
 
@@ -422,6 +536,7 @@
         const chosen = document.querySelector(`input[name="q${index}"]:checked`);
         const chosenIndex = chosen ? Number(chosen.value) : null;
         const isCorrect = chosenIndex === q.answer;
+
         if (isCorrect) correctCount++;
 
         const selectedText = chosenIndex !== null ? q.options[chosenIndex] : 'Nincs megjelölt válasz';
@@ -453,10 +568,30 @@
         ${reviewHtml}
       `;
 
+      finishTestPermanently();
       resultDiv.scrollIntoView({ behavior: 'smooth', block: 'start' });
-    });
+    }
 
-    renderQuiz();
+    function init() {
+      const savedStatus = getStatus();
+
+      if (savedStatus === 'invalid') {
+        showLockedMessage('invalid');
+        return;
+      }
+
+      if (savedStatus === 'completed') {
+        showLockedMessage('completed');
+        return;
+      }
+
+      saveStatus('active');
+      renderQuiz();
+      addSecurityListeners();
+      submitBtn.addEventListener('click', evaluateQuiz);
+    }
+
+    init();
   </script>
 </body>
 </html>
