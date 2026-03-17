@@ -99,9 +99,19 @@
       font-weight:700;
       cursor:pointer;
       box-shadow:0 8px 20px rgba(37,99,235,0.2);
+      margin-right:10px;
+      margin-top:10px;
     }
     button:hover{
       filter:brightness(0.97);
+    }
+    button.secondary{
+      background:#374151;
+      box-shadow:none;
+    }
+    button:disabled{
+      opacity:0.7;
+      cursor:not-allowed;
     }
     #result{
       margin-top:24px;
@@ -171,6 +181,23 @@
       color:#7f1d1d;
       opacity:0.9;
     }
+    .pin-box{
+      margin-top:18px;
+    }
+    .pin-box input{
+      width:220px;
+      max-width:90%;
+      padding:12px 14px;
+      border:1px solid var(--border);
+      border-radius:12px;
+      font-size:1rem;
+    }
+    .pin-error{
+      margin-top:12px;
+      color:#991b1b;
+      font-weight:700;
+      min-height:24px;
+    }
     @media (max-width:700px){
       h1{font-size:1.6rem;}
       .card{padding:18px;}
@@ -193,7 +220,8 @@
   </div>
 
   <script>
-    const STORAGE_KEY = 'gyogypedagogiai_teszt_status_v1';
+    const STORAGE_KEY = 'gyogypedagogiai_teszt_status_v3';
+    const ADMIN_PIN = '2023'; // Ezt írd át a saját PIN-kódodra
 
     const questions = [
       {
@@ -428,28 +456,72 @@
       return localStorage.getItem(STORAGE_KEY);
     }
 
+    function clearStatus() {
+      localStorage.removeItem(STORAGE_KEY);
+    }
+
     function showLockedMessage(type) {
       let title = '';
       let text = '';
+      let showPin = false;
 
       if (type === 'invalid') {
         title = 'Sajnálom, a teszted érvénytelen lett! :(';
-        text = 'A tesztet elhagytad vagy másik alkalmazásra váltottál, ezért a kitöltés lezárult és nem indítható újra ezen az eszközön ebben a böngészőben.';
+        text = 'A tesztet elhagytad vagy másik alkalmazásra váltottál, ezért a kitöltés lezárult.';
+        showPin = true;
       } else if (type === 'completed') {
         title = 'A teszt lezárult.';
-        text = 'Az értékelés már megtörtént, ezért a teszt nem nyitható meg újra ezen az eszközön ebben a böngészőben.';
+        text = 'Az értékelés már megtörtént, ezért a teszt nem nyitható meg újra.';
+        showPin = false;
       } else {
         title = 'A teszt nem elérhető.';
         text = 'Ez a teszt jelenleg nem indítható el.';
+        showPin = false;
       }
 
       app.innerHTML = `
         <div class="lock-screen">
           <h1>${escapeHtml(title)}</h1>
           <p>${escapeHtml(text)}</p>
-          <p class="sub">Az oldal ezen a készüléken már nem használható új kitöltésre.</p>
+          ${
+            showPin ? `
+              <p class="sub">Tanári feloldáshoz add meg a PIN-kódot.</p>
+              <div class="pin-box">
+                <input type="password" id="adminPinInput" placeholder="PIN-kód" autocomplete="off" inputmode="numeric" />
+                <br>
+                <button type="button" id="unlockBtn" class="secondary">Feloldás PIN-kóddal</button>
+              </div>
+              <div class="pin-error" id="pinError"></div>
+            ` : `
+              <p class="sub">A teszt ezen a készüléken már végleg lezárult.</p>
+            `
+          }
         </div>
       `;
+
+      if (showPin) {
+        document.getElementById('unlockBtn').addEventListener('click', handleUnlock);
+        document.getElementById('adminPinInput').addEventListener('keydown', function(e) {
+          if (e.key === 'Enter') {
+            handleUnlock();
+          }
+        });
+      }
+    }
+
+    function handleUnlock() {
+      const pinInput = document.getElementById('adminPinInput');
+      const pinError = document.getElementById('pinError');
+      const enteredPin = pinInput.value.trim();
+
+      if (enteredPin === ADMIN_PIN) {
+        clearStatus();
+        location.reload();
+      } else {
+        pinError.textContent = 'Hibás PIN-kód.';
+        pinInput.value = '';
+        pinInput.focus();
+      }
     }
 
     function renderQuiz() {
@@ -522,8 +594,6 @@
 
       submitBtn.disabled = true;
       submitBtn.textContent = 'A teszt lezárva';
-      submitBtn.style.opacity = '0.7';
-      submitBtn.style.cursor = 'not-allowed';
     }
 
     function evaluateQuiz() {
